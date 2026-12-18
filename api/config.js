@@ -15,6 +15,7 @@ export default function handler(req, res) {
     },
     supabaseUrl: process.env.SUPABASE_URL || "",
     supabaseKey: process.env.SUPABASE_ANON_KEY || "",
-    appsScriptUrl: process.env.APPS_SCRIPT_URL || ""
+    appsScriptUrl: process.env.APPS_SCRIPT_URL || "",
+    aiEnabled: Boolean(process.env.NVIDIA_API_KEY)
   });
 }
