@@ -5157,6 +5157,172 @@
         window.closeBudgetModal = closeBudgetModal;
         window.saveMonthlyBudget = saveMonthlyBudget;
         window.processSyncQueue = processSyncQueue;
+        
+   window.openBudgetModal = openBudgetModal;
+        window.closeBudgetModal = closeBudgetModal;
+        window.saveMonthlyBudget = saveMonthlyBudget;
+        window.processSyncQueue = processSyncQueue;
+
+        // Expose live appState for the AI Chat Widget
+        window.getAIExpenseContext = () => ({
+            balances: appState.balances,
+            recentTransactions: (appState.transactions || []).slice(0, 30)
+        });
+    </script>
+
+    <!-- ================= FLOATING AI CHAT WIDGET ================= -->
+    <div id="ai-chat-widget" class="fixed bottom-20 lg:bottom-6 right-4 z-50">
+        <button id="ai-chat-toggle" onclick="toggleAIChatWidget()"
+            class="w-12 h-12 rounded-2xl bg-gradient-to-r from-brand-500 to-brand-600 text-slate-950 shadow-2xl flex items-center justify-center text-lg hover:scale-105 transition active:scale-95 border border-white/20"
+            title="Ask AI Assistant" aria-label="Toggle AI Chat Assistant">
+            <i class="fa-solid fa-robot"></i>
+        </button>
+
+        <div id="ai-chat-panel"
+            class="hidden absolute bottom-16 right-0 w-80 sm:w-96 glass-panel-elevated rounded-3xl border border-brand-500/30 shadow-2xl overflow-hidden flex flex-col">
+            <!-- Header -->
+            <div class="px-4 py-3 bg-slate-900/90 border-b border-white/10 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-robot text-brand-400"></i>
+                    <span class="text-xs font-bold text-white uppercase tracking-wider">Expense AI Assistant</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="clearAIChatMessages()" class="text-slate-400 hover:text-amber-400 text-xs transition" title="Clear Chat">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                    <button onclick="toggleAIChatWidget()" class="text-slate-400 hover:text-white text-sm transition" title="Close">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Messages Container -->
+            <div id="ai-chat-messages" class="p-3 space-y-2.5 h-72 overflow-y-auto text-xs bg-slate-950/60 scroll-smooth">
+                <div class="bg-slate-900 border border-white/5 text-slate-300 p-2.5 rounded-2xl">
+                    আসসালামু আলাইকুম! আপনার খরচ, ব্যালেন্স বা বাজেট নিয়ে যেকোনো প্রশ্ন করুন (বাংলা বা ইংরেজিতে)।
+                </div>
+            </div>
+
+            <!-- Quick Prompts -->
+            <div class="px-3 py-2 bg-slate-900/70 border-t border-white/5 flex gap-1.5 overflow-x-auto">
+                <button type="button" onclick="sendQuickAIPrompt('এই মাসে মোট খরচ কত?')"
+                    class="shrink-0 px-2.5 py-1 rounded-full bg-white/5 hover:bg-brand-500/20 border border-white/10 text-[10px] text-slate-300 transition">
+                    এই মাসের খরচ
+                </button>
+                <button type="button" onclick="sendQuickAIPrompt('আমার বর্তমান ব্যালেন্স কত?')"
+                    class="shrink-0 px-2.5 py-1 rounded-full bg-white/5 hover:bg-brand-500/20 border border-white/10 text-[10px] text-slate-300 transition">
+                    ব্যালেন্স
+                </button>
+                <button type="button" onclick="sendQuickAIPrompt('Give me a short spending summary.')"
+                    class="shrink-0 px-2.5 py-1 rounded-full bg-white/5 hover:bg-brand-500/20 border border-white/10 text-[10px] text-slate-300 transition">
+                    Summary
+                </button>
+            </div>
+
+            <!-- Input Form -->
+            <form onsubmit="sendAIChatQuestion(event)" class="p-2.5 bg-slate-900/80 border-t border-white/10 flex gap-2">
+                <input type="text" id="ai-chat-input" placeholder="Ask about your expenses..." required autocomplete="off"
+                    class="flex-1 glass-input rounded-xl px-3 py-2 text-xs text-white outline-none">
+                <button type="submit" id="ai-chat-send-btn"
+                    class="px-3.5 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition flex items-center justify-center">
+                    <i class="fa-solid fa-paper-plane"></i>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        function toggleAIChatWidget() {
+            const panel = document.getElementById('ai-chat-panel');
+            if (!panel) return;
+            panel.classList.toggle('hidden');
+            if (!panel.classList.contains('hidden')) {
+                const input = document.getElementById('ai-chat-input');
+                if (input) setTimeout(() => input.focus(), 100);
+            }
+        }
+
+        function clearAIChatMessages() {
+            const messages = document.getElementById('ai-chat-messages');
+            if (!messages) return;
+            messages.innerHTML = `
+                <div class="bg-slate-900 border border-white/5 text-slate-300 p-2.5 rounded-2xl">
+                    আসসালামু আলাইকুম! আপনার খরচ, ব্যালেন্স বা বাজেট নিয়ে যেকোনো প্রশ্ন করুন (বাংলা বা ইংরেজিতে)।
+                </div>
+            `;
+        }
+
+        function escapeAIChatHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function sendQuickAIPrompt(text) {
+            const input = document.getElementById('ai-chat-input');
+            if (!input) return;
+            input.value = text;
+            sendAIChatQuestion(new Event('submit'));
+        }
+
+        async function sendAIChatQuestion(e) {
+            if (e && e.preventDefault) e.preventDefault();
+            const input = document.getElementById('ai-chat-input');
+            const messages = document.getElementById('ai-chat-messages');
+            const btn = document.getElementById('ai-chat-send-btn');
+            if (!input || !messages || !btn) return;
+
+            const question = input.value.trim();
+            if (!question) return;
+
+            messages.insertAdjacentHTML('beforeend',
+                `<div class="ml-8 bg-brand-500/20 border border-brand-500/30 text-brand-100 p-2.5 rounded-2xl text-right break-words">${escapeAIChatHtml(question)}</div>`
+            );
+
+            const loadingId = 'ai-loading-' + Date.now();
+            messages.insertAdjacentHTML('beforeend',
+                `<div id="${loadingId}" class="mr-6 bg-slate-900 border border-white/10 text-slate-400 p-2.5 rounded-2xl italic flex items-center gap-2">
+                    <i class="fa-solid fa-circle-notch fa-spin text-brand-400"></i> Thinking...
+                </div>`
+            );
+
+            input.value = '';
+            btn.disabled = true;
+            messages.scrollTop = messages.scrollHeight;
+
+            try {
+                const context = window.getAIExpenseContext ? window.getAIExpenseContext() : {};
+                const res = await fetch('/api/ai', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ question, context })
+                });
+
+                const data = await res.json();
+                const reply = data.reply || data.error || 'Could not get a response from AI.';
+
+                const loader = document.getElementById(loadingId);
+                if (loader) loader.remove();
+
+                messages.insertAdjacentHTML('beforeend',
+                    `<div class="mr-6 bg-slate-900 border border-white/10 text-slate-200 p-2.5 rounded-2xl whitespace-pre-wrap break-words">${escapeAIChatHtml(reply)}</div>`
+                );
+            } catch (err) {
+                const loader = document.getElementById(loadingId);
+                if (loader) loader.remove();
+
+                messages.insertAdjacentHTML('beforeend',
+                    `<div class="mr-6 bg-rose-950/60 border border-rose-500/30 text-rose-300 p-2.5 rounded-2xl">Network error contacting AI. Please try again.</div>`
+                );
+            } finally {
+                btn.disabled = false;
+                messages.scrollTop = messages.scrollHeight;
+                input.focus();
+            }
+        }
     </script>
 </body>
 </html>
