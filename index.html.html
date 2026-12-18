@@ -5161,17 +5161,48 @@
    window.openBudgetModal = openBudgetModal;
         window.closeBudgetModal = closeBudgetModal;
         window.saveMonthlyBudget = saveMonthlyBudget;
+        // ... existing code ...
         window.processSyncQueue = processSyncQueue;
 
-        // Expose live appState for the AI Chat Widget
-        window.getAIExpenseContext = () => ({
-            balances: appState.balances,
-            recentTransactions: (appState.transactions || []).slice(0, 30)
-        });
+        // Expose live appState for the AI Chat Widget (only when logged in)
+        window.getAIExpenseContext = () => {
+            const appView = document.getElementById('app-view');
+            if (!appView || appView.classList.contains('hidden')) return {};
+            return {
+                balances: appState.balances,
+                recentTransactions: (appState.transactions || []).slice(0, 30)
+            };
+        };
+
+        // Automatically show/hide AI Chat Widget based on #app-view visibility (Login vs Dashboard)
+        function syncAIChatVisibility() {
+            const appView = document.getElementById('app-view');
+            const widget = document.getElementById('ai-chat-widget');
+            const panel = document.getElementById('ai-chat-panel');
+            if (!appView || !widget) return;
+
+            const isLoggedIn = !appView.classList.contains('hidden');
+            if (isLoggedIn) {
+                widget.classList.remove('hidden');
+            } else {
+                widget.classList.add('hidden');
+                if (panel) panel.classList.add('hidden');
+                if (typeof clearAIChatMessages === 'function') clearAIChatMessages();
+            }
+        }
+
+        const _aiAppViewEl = document.getElementById('app-view');
+        if (_aiAppViewEl) {
+            new MutationObserver(syncAIChatVisibility).observe(_aiAppViewEl, {
+                attributes: true,
+                attributeFilter: ['class']
+            });
+            syncAIChatVisibility();
+        }
     </script>
 
-    <!-- ================= FLOATING AI CHAT WIDGET ================= -->
-    <div id="ai-chat-widget" class="fixed bottom-20 lg:bottom-6 right-4 z-50">
+    <!-- ================= FLOATING AI CHAT WIDGET (HIDDEN ON LOGIN PAGE) ================= -->
+    <div id="ai-chat-widget" class="hidden fixed bottom-20 lg:bottom-6 right-4 z-50">
         <button id="ai-chat-toggle" onclick="toggleAIChatWidget()"
             class="w-12 h-12 rounded-2xl bg-gradient-to-r from-brand-500 to-brand-600 text-slate-950 shadow-2xl flex items-center justify-center text-lg hover:scale-105 transition active:scale-95 border border-white/20"
             title="Ask AI Assistant" aria-label="Toggle AI Chat Assistant">
@@ -5232,7 +5263,13 @@
     </div>
 
     <script>
+        function isAIChatAuthorized() {
+            const appView = document.getElementById('app-view');
+            return Boolean(appView && !appView.classList.contains('hidden'));
+        }
+
         function toggleAIChatWidget() {
+            if (!isAIChatAuthorized()) return;
             const panel = document.getElementById('ai-chat-panel');
             if (!panel) return;
             panel.classList.toggle('hidden');
@@ -5270,6 +5307,7 @@
 
         async function sendAIChatQuestion(e) {
             if (e && e.preventDefault) e.preventDefault();
+            if (!isAIChatAuthorized()) return;
             const input = document.getElementById('ai-chat-input');
             const messages = document.getElementById('ai-chat-messages');
             const btn = document.getElementById('ai-chat-send-btn');
