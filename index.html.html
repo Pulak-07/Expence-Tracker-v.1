@@ -5230,19 +5230,19 @@
             <!-- Messages Container -->
             <div id="ai-chat-messages" class="p-3 space-y-2.5 h-72 overflow-y-auto text-xs bg-slate-950/60 scroll-smooth">
                 <div class="bg-slate-900 border border-white/5 text-slate-300 p-2.5 rounded-2xl">
-                    Hi, this is pulak chakma expense tracker local bot. You can ask about all transation, summary and balance etc.
+                    Hello! Ask me anything about your expenses, balances, or budget (in English or Bangla).
                 </div>
             </div>
 
             <!-- Quick Prompts -->
             <div class="px-3 py-2 bg-slate-900/70 border-t border-white/5 flex gap-1.5 overflow-x-auto">
-                <button type="button" onclick="sendQuickAIPrompt('এই মাসে মোট খরচ কত?')"
+                <button type="button" onclick="sendQuickAIPrompt('What is my total expense this month?')"
                     class="shrink-0 px-2.5 py-1 rounded-full bg-white/5 hover:bg-brand-500/20 border border-white/10 text-[10px] text-slate-300 transition">
-                    এই মাসের খরচ
+                    This Month
                 </button>
-                <button type="button" onclick="sendQuickAIPrompt('আমার বর্তমান ব্যালেন্স কত?')"
+                <button type="button" onclick="sendQuickAIPrompt('What is my current balance?')"
                     class="shrink-0 px-2.5 py-1 rounded-full bg-white/5 hover:bg-brand-500/20 border border-white/10 text-[10px] text-slate-300 transition">
-                    ব্যালেন্স
+                    Balance
                 </button>
                 <button type="button" onclick="sendQuickAIPrompt('Give me a short spending summary.')"
                     class="shrink-0 px-2.5 py-1 rounded-full bg-white/5 hover:bg-brand-500/20 border border-white/10 text-[10px] text-slate-300 transition">
@@ -5284,7 +5284,7 @@
             if (!messages) return;
             messages.innerHTML = `
                 <div class="bg-slate-900 border border-white/5 text-slate-300 p-2.5 rounded-2xl">
-                    আসসালামু আলাইকুম! আপনার খরচ, ব্যালেন্স বা বাজেট নিয়ে যেকোনো প্রশ্ন করুন (বাংলা বা ইংরেজিতে)।
+                    Hello! Ask me anything about your expenses, balances, or budget (in English or Bangla).
                 </div>
             `;
         }
@@ -5333,13 +5333,24 @@
 
             try {
                 const context = window.getAIExpenseContext ? window.getAIExpenseContext() : {};
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 12000);
+
                 const res = await fetch('/api/ai', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ question, context })
+                    body: JSON.stringify({ question, context }),
+                    signal: controller.signal
                 });
+                clearTimeout(timeoutId);
 
-                const data = await res.json();
+                const rawText = await res.text();
+                let data = {};
+                try {
+                    data = JSON.parse(rawText);
+                } catch {
+                    data = { error: `Server returned HTTP ${res.status}. Check Vercel logs.` };
+                }
                 const reply = data.reply || data.error || 'Could not get a response from AI.';
 
                 const loader = document.getElementById(loadingId);
@@ -5352,8 +5363,11 @@
                 const loader = document.getElementById(loadingId);
                 if (loader) loader.remove();
 
+                const errMsg = err.name === 'AbortError'
+                    ? 'Request timed out. Please try again.'
+                    : 'Network error contacting AI. Please try again.';
                 messages.insertAdjacentHTML('beforeend',
-                    `<div class="mr-6 bg-rose-950/60 border border-rose-500/30 text-rose-300 p-2.5 rounded-2xl">Network error contacting AI. Please try again.</div>`
+                    `<div class="mr-6 bg-rose-950/60 border border-rose-500/30 text-rose-300 p-2.5 rounded-2xl">${errMsg}</div>`
                 );
             } finally {
                 btn.disabled = false;
