@@ -36,7 +36,7 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: 'GROQ_API_KEY is not configured in Vercel environment variables.' });
     }
 
-    const model = (process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim();
+    const model = (process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim();
     const supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
     const supabaseKey = (process.env.SUPABASE_ANON_KEY || '').trim();
 
