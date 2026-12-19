@@ -205,24 +205,41 @@ Always use the pre-calculated totals and verified Supabase data below. Never inv
 
 ${formattedContext}`;
 
-    const nvidiaRes = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: question }
-        ],
-        temperature: 0.1,
-        max_tokens: 1024
-      })
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8500);
 
-    const data = await nvidiaRes.json();
+    let nvidiaRes;
+    try {
+      nvidiaRes = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: question }
+          ],
+          temperature: 0.1,
+          max_tokens: 768
+        }),
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    const rawText = await nvidiaRes.text();
+    let data = {};
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      return res.status(502).json({
+        error: 'NVIDIA API returned an invalid response. Please try again.'
+      });
+    }
 
     if (!nvidiaRes.ok) {
       return res.status(nvidiaRes.status).json({
@@ -233,6 +250,11 @@ ${formattedContext}`;
     const reply = data?.choices?.[0]?.message?.content || 'No response from AI.';
     return res.status(200).json({ status: 'success', reply });
   } catch (err) {
+    if (err.name === 'AbortError') {
+      return res.status(504).json({
+        error: 'Lyrinx took too long to respond (NVIDIA Free API timeout). Please ask a shorter question or try again.'
+      });
+    }
     return res.status(500).json({ error: err.message || 'Internal server error' });
   }
 }
