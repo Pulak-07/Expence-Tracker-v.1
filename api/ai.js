@@ -5,8 +5,8 @@
  * File: api/ai.js
  * Endpoint: POST /api/ai
  * Required Vercel Environment Variables:
- *   - NVIDIA_API_KEY       (from build.nvidia.com)
- *   - NVIDIA_MODEL         (optional, defaults to nvidia/nemotron-3.5-bolt-e4b)
+ *   - GROQ_API_KEY         (from console.groq.com)
+ *   - GROQ_MODEL           (optional, defaults to llama-3.3-70b-versatile)
  *   - SUPABASE_URL         (your Supabase project URL)
  *   - SUPABASE_ANON_KEY    (your Supabase anon/publishable key)
  * ============================================================================
@@ -31,12 +31,12 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Question is required.' });
     }
 
-    const nvidiaApiKey = (process.env.NVIDIA_API_KEY || '').trim();
-    if (!nvidiaApiKey) {
-      return res.status(500).json({ error: 'NVIDIA_API_KEY is not configured in Vercel environment variables.' });
+    const groqApiKey = (process.env.GROQ_API_KEY || '').trim();
+    if (!groqApiKey) {
+      return res.status(500).json({ error: 'GROQ_API_KEY is not configured in Vercel environment variables.' });
     }
 
-    const model = (process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-bolt-e4b').trim();
+    const model = (process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim();
     const supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
     const supabaseKey = (process.env.SUPABASE_ANON_KEY || '').trim();
 
@@ -267,16 +267,16 @@ RESPONSE RULES:
 
 ${formattedContext}`;
 
-    // 3. Call NVIDIA API with a strict AbortController timeout (stays under Vercel's 10s limit)
+    // 3. Call Groq API with a strict AbortController timeout (Groq usually replies in <1s)
     const aiController = new AbortController();
     const aiTimer = setTimeout(() => aiController.abort(), 8500);
 
     try {
-      const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${nvidiaApiKey}`
+          Authorization: `Bearer ${groqApiKey}`
         },
         body: JSON.stringify({
           model,
@@ -298,19 +298,19 @@ ${formattedContext}`;
         data = JSON.parse(rawText);
       } catch {
         return res.status(502).json({
-          error: `NVIDIA API returned invalid response (HTTP ${response.status}).`
+          error: `Groq API returned invalid response (HTTP ${response.status}).`
         });
       }
 
       if (!response.ok) {
         return res.status(response.status).json({
-          error: data.error?.message || `NVIDIA API Error (HTTP ${response.status}).`
+          error: data.error?.message || `Groq API Error (HTTP ${response.status}).`
         });
       }
 
       const reply = data.choices?.[0]?.message?.content;
       if (!reply) {
-        return res.status(502).json({ error: 'Lyrinx received an empty response from NVIDIA API.' });
+        return res.status(502).json({ error: 'Lyrinx received an empty response from Groq API.' });
       }
 
       return res.status(200).json({ reply });
@@ -318,7 +318,7 @@ ${formattedContext}`;
       clearTimeout(aiTimer);
       if (aiErr.name === 'AbortError') {
         return res.status(504).json({
-          error: 'Lyrinx took too long to respond (NVIDIA Free API timeout). Please ask a shorter question or try again.'
+          error: 'Lyrinx took too long to respond (Groq API timeout). Please try again.'
         });
       }
       throw aiErr;
