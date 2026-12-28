@@ -6,7 +6,7 @@
  * Endpoint: POST /api/ai
  * Required Vercel Environment Variables:
  *   - GROQ_API_KEY         (from console.groq.com)
- *   - GROQ_MODEL           (optional, defaults to llama-3.3-70b-versatile)
+ *   - GROQ_MODEL           (optional, defaults to openai/gpt-oss-120b)
  *   - SUPABASE_URL         (your Supabase project URL)
  *   - SUPABASE_ANON_KEY    (your Supabase anon/publishable key)
  * ============================================================================
@@ -41,13 +41,15 @@ export default async function handler(req, res) {
     const supabaseKey = (process.env.SUPABASE_ANON_KEY || '').trim();
 
     // Smart detection: only fetch Supabase when the user actually asks about finances
-    const isFinanceQuery = /(balance|bal|taka|tk|৳|money|cash|bank|dps|expense|spend|spent|income|deposit|cost|fee|budget|summary|report|total|net\s*worth|saving|transaction|history|statement|month|khoroch|khoroc|ay|aay|byay|hisab|joma|baki|koto)/i.test(question);
+    const isFinanceQuery = /(balance|bal|taka|tk|৳|money|cash|bank|wallet|bkash|nagad|rocket|mfs|asset|assets|dps|expense|spend|spent|income|deposit|cost|fee|budget|summary|report|total|net\s*worth|saving|transaction|history|statement|month|khoroch|khoroc|ay|aay|byay|hisab|joma|baki|koto)/i.test(question);
     const isDetailRequest = /(detail|details|list|all\s+transaction|breakdown|full|history|statement|sob\s+hisab|bistarito|protita)/i.test(question);
     const isCasualChat = !isFinanceQuery;
 
     // 1. Fetch live data from Supabase (skip entirely for casual chat so replies are instant!)
     let allTxsRaw = [];
     let allDpsRaw = [];
+    let allAccountsRaw = [];
+    let allCustomAssetsRaw = [];
 
     if (!isCasualChat && supabaseUrl && supabaseKey) {
       try {
@@ -60,13 +62,23 @@ export default async function handler(req, res) {
           Range: '0-9999'
         };
 
-        const [txRes, dpsRes] = await Promise.all([
+        const [txRes, dpsRes, accRes, assetRes] = await Promise.all([
           fetch(`${supabaseUrl}/rest/v1/transactions?select=*&order=date.asc,time.asc`, {
             method: 'GET',
             headers,
             signal: sbController.signal
           }),
           fetch(`${supabaseUrl}/rest/v1/dps?select=*&order=date.asc`, {
+            method: 'GET',
+            headers,
+            signal: sbController.signal
+          }),
+          fetch(`${supabaseUrl}/rest/v1/bank_accounts?select=*`, {
+            method: 'GET',
+            headers,
+            signal: sbController.signal
+          }),
+          fetch(`${supabaseUrl}/rest/v1/custom_assets?select=*`, {
             method: 'GET',
             headers,
             signal: sbController.signal
@@ -77,6 +89,8 @@ export default async function handler(req, res) {
 
         if (txRes.ok) allTxsRaw = (await txRes.json()) || [];
         if (dpsRes.ok) allDpsRaw = (await dpsRes.json()) || [];
+        if (accRes.ok) allAccountsRaw = (await accRes.json()) || [];
+        if (assetRes.ok) allCustomAssetsRaw = (await assetRes.json()) || [];
       } catch (sbErr) {
         console.warn('Supabase fetch skipped/timed out, falling back to client context:', sbErr.message);
       }
@@ -87,11 +101,30 @@ export default async function handler(req, res) {
       ? allTxsRaw
       : (Array.isArray(clientContext.recentTransactions) ? clientContext.recentTransactions : []);
     const allDps = Array.isArray(allDpsRaw) ? allDpsRaw : [];
+    const allAccounts = Array.isArray(allAccountsRaw) ? allAccountsRaw : [];
+    const allCustomAssets = Array.isArray(allCustomAssetsRaw) ? allCustomAssetsRaw : [];
+
+    // Build lookup map to separate Mobile Wallets (MFS) from Bank Accounts
+    const accountTypeMap = {};
+    allAccounts.forEach((acc) => {
+      if (acc.name) {
+        accountTypeMap[String(acc.name).trim().toLowerCase()] =
+          acc.account_type === 'mobile_wallet' ? 'mobile_wallet' : 'bank';
+      }
+    });
+
+    const isMobileWallet = (name = '') => {
+      const key = String(name).trim().toLowerCase();
+      if (accountTypeMap[key]) return accountTypeMap[key] === 'mobile_wallet';
+      return /(bkash|nagad|rocket|upay|mcash|surecash|tap|ok wallet|mfs)/i.test(key);
+    };
 
     // 2. Pre-calculate exact balances & summaries on the server
     let cashBal = 0;
     let bankBal = 0;
+    let mobileBal = 0;
     const bankBalances = {};
+    const mobileBalances = {};
 
     let totalIncome = 0;
     let totalExpense = 0;
@@ -117,19 +150,27 @@ export default async function handler(req, res) {
       const dateStr = String(t.date || '').split('T')[0];
       const ym = dateStr.slice(0, 7) || 'unknown';
       const desc = String(t.description || 'General').trim();
-      const cat = desc.toLowerCase();
+      const rawCat = String(t.category || '').trim();
+      const cat = (rawCat || desc).toLowerCase();
+
+      const applyDelta = (accountName, delta) => {
+        if (accountName.toLowerCase() === 'cash') {
+          cashBal += delta;
+        } else if (isMobileWallet(accountName)) {
+          mobileBal += delta;
+          mobileBalances[accountName] = (mobileBalances[accountName] || 0) + delta;
+        } else {
+          bankBal += delta;
+          bankBalances[accountName] = (bankBalances[accountName] || 0) + delta;
+        }
+      };
 
       if (!monthlySummary[ym]) {
         monthlySummary[ym] = { income: 0, expense: 0, fees: 0 };
       }
 
       if (t.type === 'Expense') {
-        if (src.toLowerCase() === 'cash') {
-          cashBal -= amt;
-        } else {
-          bankBal -= amt;
-          bankBalances[src] = (bankBalances[src] || 0) - amt;
-        }
+        applyDelta(src, -amt);
         totalExpense += amt;
         monthlySummary[ym].expense += amt;
         allTimeCategoryTotals[cat] = (allTimeCategoryTotals[cat] || 0) + amt;
@@ -138,46 +179,35 @@ export default async function handler(req, res) {
           monthCategoryTotals[cat] = (monthCategoryTotals[cat] || 0) + amt;
         }
       } else if (t.type === 'Deposit') {
-        if (src.toLowerCase() === 'cash') {
-          cashBal += amt;
-        } else {
-          bankBal += amt;
-          bankBalances[src] = (bankBalances[src] || 0) + amt;
-        }
+        applyDelta(src, amt);
         totalIncome += amt;
         monthlySummary[ym].income += amt;
         if (dateStr.startsWith(currentYM)) {
           monthIncome += amt;
         }
       } else if (t.type === 'Adjustment') {
-        const isDec = t.adjustment_direction === 'decrease' || desc.startsWith('[-]');
+        const isDec =
+          t.adjustment_direction === 'decrease' ||
+          t.adjustment_direction === 'subtract' ||
+          desc.startsWith('[-]');
         const delta = isDec ? -Math.abs(amt) : Math.abs(amt);
-        if (src.toLowerCase() === 'cash') {
-          cashBal += delta;
-        } else {
-          bankBal += delta;
-          bankBalances[src] = (bankBalances[src] || 0) + delta;
-        }
+        applyDelta(src, delta);
       } else if (t.type === 'Bank_to_Current') {
         cashBal += amt;
-        bankBal -= amt + fee;
-        bankBalances[src] = (bankBalances[src] || 0) - (amt + fee);
+        applyDelta(src, -(amt + fee));
         totalFees += fee;
         monthlySummary[ym].fees += fee;
         if (dateStr.startsWith(currentYM)) monthFees += fee;
       } else if (t.type === 'Cash_to_Bank') {
         cashBal -= amt + fee;
-        const target = tgt || src;
-        bankBal += amt;
-        bankBalances[target] = (bankBalances[target] || 0) + amt;
+        applyDelta(tgt || src, amt);
         totalFees += fee;
         monthlySummary[ym].fees += fee;
         if (dateStr.startsWith(currentYM)) monthFees += fee;
-      } else if (t.type === 'Bank_to_Bank') {
-        bankBal -= fee;
-        bankBalances[src] = (bankBalances[src] || 0) - (amt + fee);
-        const target = tgt || 'BANK';
-        bankBalances[target] = (bankBalances[target] || 0) + amt;
+      } else if (t.type === 'Bank_to_Bank' || t.type === 'Transfer') {
+        const dest = tgt || String(t.destination || '').trim() || 'BANK';
+        applyDelta(src, -(amt + fee));
+        applyDelta(dest, amt);
         totalFees += fee;
         monthlySummary[ym].fees += fee;
         if (dateStr.startsWith(currentYM)) monthFees += fee;
@@ -191,7 +221,14 @@ export default async function handler(req, res) {
       return `${String(d.date || '').split('T')[0]}|${d.bank || 'Bank'}|৳${amt}|Inst:${d.installment_no || d.installmentNo || ''}`;
     });
 
-    const totalNetWorth = cashBal + bankBal + dpsTotal;
+    let customAssetsTotal = 0;
+    const customAssetLines = allCustomAssets.map((a) => {
+      const amt = Number(a.amount) || 0;
+      customAssetsTotal += amt;
+      return `${a.label || 'Asset'} (${a.asset_type || 'Other'}): ৳${amt.toFixed(2)}`;
+    });
+
+    const totalNetWorth = cashBal + mobileBal + bankBal + dpsTotal + customAssetsTotal;
 
     const monthlyLines = Object.keys(monthlySummary)
       .sort()
@@ -213,7 +250,7 @@ export default async function handler(req, res) {
       .map(([k, v]) => `${k}: ৳${v.toFixed(2)}`)
       .join(', ');
 
-    // Keep raw transaction list compact (last 50) so NVIDIA responds fast without timing out
+    // Keep raw transaction list compact (last 50) so responses stay fast without timing out
     const txSlice = isCasualChat
       ? []
       : (allTxs.length > 50 ? allTxs.slice(-50) : allTxs);
@@ -222,8 +259,10 @@ export default async function handler(req, res) {
       .map((t) => {
         const d = String(t.date || '').split('T')[0];
         const fee = Number(t.fee) > 0 ? `(f:${t.fee})` : '';
+        const cat = String(t.category || '').trim();
+        const catTag = cat ? `[${cat}]` : '';
         const desc = String(t.description || '').replace(/\s+/g, ' ').trim();
-        return `${d}|${t.type}|${t.source || 'Cash'}|৳${t.amount}${fee}|${desc}`;
+        return `${d}|${t.type}|${t.source || 'Cash'}|৳${t.amount}${fee}|${catTag}${desc}`;
       })
       .join('\n');
 
@@ -231,14 +270,18 @@ export default async function handler(req, res) {
       ? `Logged-In User: ${loggedInUser ? JSON.stringify(loggedInUser) : 'Pulak Chakma'}`
       : [
           `Data Source: ${allTxsRaw.length > 0 ? 'Full Live Supabase Database' : 'Client Context Snapshot'}`,
-          `Total Records: ${allTxs.length} transactions, ${allDps.length} DPS entries`,
+          `Total Records: ${allTxs.length} transactions, ${allDps.length} DPS entries, ${allCustomAssets.length} custom assets`,
           `Logged-In User: ${loggedInUser ? JSON.stringify(loggedInUser) : 'Authorized Dashboard User (Pulak Chakma)'}`,
           `Current Month: ${currentYM}`,
           `Pocket Cash Balance: ৳${cashBal.toFixed(2)}`,
-          `Total Bank Balance: ৳${bankBal.toFixed(2)}`,
+          `Total Mobile Wallet (MFS) Balance: ৳${mobileBal.toFixed(2)}`,
+          `Mobile Wallet Breakdown: ${JSON.stringify(mobileBalances)}`,
+          `Total Bank Account Balance: ৳${bankBal.toFixed(2)}`,
           `Bank Breakdown: ${JSON.stringify(bankBalances)}`,
           `DPS Total: ৳${dpsTotal.toFixed(2)}`,
-          `Total Net Worth (Cash + Bank + DPS): ৳${totalNetWorth.toFixed(2)}`,
+          `Custom Assets Total: ৳${customAssetsTotal.toFixed(2)}`,
+          `Custom Assets Breakdown: ${customAssetLines.join(', ') || 'None'}`,
+          `Total Net Worth / Grand Total Assets (Cash + MFS + Bank + DPS + Custom Assets): ৳${totalNetWorth.toFixed(2)}`,
           `This Month Totals: Income=৳${monthIncome.toFixed(2)}, Expense=৳${monthExpense.toFixed(2)}, Fees=৳${monthFees.toFixed(2)}, Net=৳${(monthIncome - monthExpense - monthFees).toFixed(2)}`,
           `All-Time Totals: Income=৳${totalIncome.toFixed(2)}, Expense=৳${totalExpense.toFixed(2)}, Fees=৳${totalFees.toFixed(2)}`,
           `Monthly Summary (All Time):\n${monthlyLines || 'None'}`,
