@@ -132,10 +132,15 @@ async function server(html, channel, name) {
   let res;
   try { res = JSON.parse(text); } catch { throw new Error('Apps Script did not return data. Check deployment access is "Anyone".'); }
   if (res.status !== 'success') throw new Error(res.message);
+  if (res.message === 'Action acknowledged') throw new Error('Nothing was sent. Apps Script is still the old version: paste code.gs, then deploy a New version.');
   if (channel === 'download') saveFile(new Blob([unb64(res.base64)], { type: 'application/pdf' }), `${name}_${today()}.pdf`);
   toast(res.message, 'success');
 }
-const send = channel => confirm(`Send the asset report, including account numbers, by ${channel}?`) && server(assetHtml(), channel, 'Asset_Report');
+const fresh = async () => { toast('Loading data from Supabase...'); await PT.reload(); };
+async function send(channel) {
+  if (!confirm(`Send the asset report, including account numbers, by ${channel}?`)) return;
+  await fresh(); await server(assetHtml(), channel, 'Asset_Report');
+}
 
 /* ---------- UI ---------- */
 document.body.insertAdjacentHTML('beforeend', `<style>
@@ -164,9 +169,9 @@ const on = (id, fn) => $(id).onclick = async () => {
   try { await fn(); } catch (e) { toast('Error: ' + e.message, 'error'); } finally { b.disabled = false; }
 };
 on('pt-btn', open); on('pt-close', () => $('pt-modal').hidden = true); on('pt-unlock', unlock); on('pt-save', saveVault);
-on('pt-add', () => addRow()); on('pt-dl', () => server(assetHtml(), 'download', 'Asset_Report'));
+on('pt-add', () => addRow()); on('pt-dl', async () => { await fresh(); await server(assetHtml(), 'download', 'Asset_Report'); });
 on('pt-tg', () => send('telegram')); on('pt-mail', () => send('email'));
-on('pt-st', () => server(txHtml(), 'download', 'Transactions')); on('pt-csv', txCsv);
+on('pt-st', async () => { await fresh(); await server(txHtml(), 'download', 'Transactions'); }); on('pt-csv', async () => { await fresh(); txCsv(); });
 $('pt-accounts').onchange = e => {
   if (e.target.tagName !== 'SELECT') return;
   const k = kinds(); k[e.target.closest('.pt-acc').dataset.name] = e.target.value;
