@@ -720,7 +720,7 @@
                             </button>
                             <button type="button" id="acc-tab-bank" onclick="toggleAccountSection('Bank')" 
                                 class="flex-1 py-2.5 text-center text-xs sm:text-sm font-semibold rounded-xl text-slate-400 hover:text-white transition-all duration-200">
-                                🏦 Bank Savings Accounts
+                                🏦 Bank & MFS Accounts
                             </button>
                         </div>
 
@@ -2718,6 +2718,24 @@
             updateUIWidgets();
         }
 
+        function isMFS(name) {
+            let k = {};
+            try { k = JSON.parse(localStorage.getItem('pt_kinds')) || {}; } catch (e) {}
+            return k[name] ? k[name] === 'wallet' : /bkash|nagad|rocket|upay|wallet/i.test(name);
+        }
+
+        function groupAccountOptions(select) {
+            if (!select) return;
+            [['🏦 Bank Accounts', false], ['📱 MFS', true]].forEach(([label, mfs]) => {
+                const list = [...select.children].filter(o => o.tagName === 'OPTION' && o.value !== 'Cash' && isMFS(o.value) === mfs);
+                if (!list.length) return;
+                const g = document.createElement('optgroup');
+                g.label = label; g.className = 'bg-slate-900';
+                g.append(...list);
+                select.append(g);
+            });
+        }
+
         function populateBankSelectors() {
             const addDropdown = document.getElementById('tx_custom_bank');
             const transSourceDropdown = document.getElementById('transfer_source');
@@ -2741,6 +2759,7 @@
                 if (editSourceDropdown) editSourceDropdown.insertAdjacentHTML('beforeend', `<option value="${safeName}" class="bg-slate-900">🏦 ${safeName}</option>`);
                 if (editDestDropdown) editDestDropdown.insertAdjacentHTML('beforeend', `<option value="${safeName}" class="bg-slate-900">🏦 ${safeName}</option>`);
             });
+            [addDropdown, transSourceDropdown, transDestDropdown, editSourceDropdown, editDestDropdown].forEach(groupAccountOptions);
         }
 
         function startClockService() {
@@ -3044,7 +3063,16 @@
 
         function updateUIWidgets() {
             animateBalanceText('balance-cash', appState.balances.cash);
-            animateBalanceText('balance-bank', appState.balances.bank);
+            const mfsTotal = bankAccounts.filter(b => isMFS(b.name)).reduce((s, b) => s + (appState.balances.bankAccounts[b.name] || 0), 0);
+            animateBalanceText('balance-bank', appState.balances.bank - mfsTotal);
+            let mfsLine = document.getElementById('balance-mfs');
+            if (!mfsLine) {
+                mfsLine = document.createElement('p');
+                mfsLine.id = 'balance-mfs';
+                mfsLine.className = 'text-xs font-semibold text-pink-300 mt-1';
+                document.getElementById('balance-bank').after(mfsLine);
+            }
+            mfsLine.textContent = `📱 MFS: ৳ ${mfsTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
             animateBalanceText('balance-dps', appState.balances.dps);
 
             const bankGrid = document.getElementById('bank-accounts-grid'); 
@@ -3052,7 +3080,12 @@
             if (bankAccounts.length === 0) {
                 bankGrid.innerHTML = `<div class="col-span-full text-center text-slate-500 py-6 text-xs font-semibold uppercase tracking-wider">No custom accounts added yet.</div>`;
             } else {
-                bankAccounts.forEach(b => {
+                let lastGroup = null;
+                [...bankAccounts].sort((x, y) => isMFS(x.name) - isMFS(y.name)).forEach(b => {
+                    if (isMFS(b.name) !== lastGroup) {
+                        lastGroup = isMFS(b.name);
+                        bankGrid.insertAdjacentHTML('beforeend', `<h4 class="col-span-full text-xs font-bold text-slate-300 mt-2">${lastGroup ? '📱 MFS' : '🏦 Bank Accounts'}</h4>`);
+                    }
                     const balance = appState.balances.bankAccounts[b.name] || 0;
                     bankGrid.insertAdjacentHTML('beforeend', `
                         <div class="bg-slate-900/60 border border-white/5 hover:border-brand-500/20 p-4 rounded-2xl transition-all duration-200 hover:-translate-y-0.5">
@@ -5132,6 +5165,7 @@
         window.PT = {
             get db() { return supabase; }, get state() { return appState; }, get banks() { return bankAccounts; },
             run: runRemoteAPI, toast: showTrackerToast,
+            refresh() { populateBankSelectors(); updateUIWidgets(); },
             async addMany(list) {
                 appState.transactions.unshift(...list);
                 processLedgerData(appState.transactions, appState.dps);
@@ -5392,7 +5426,6 @@
             }
         }
     </script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script src="/assets.js" defer></script>
 </body>
 </html>
