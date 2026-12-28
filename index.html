@@ -5164,7 +5164,7 @@
         window.triggerTelegramPDFReport = triggerTelegramPDFReport;
         window.PT = {
             get db() { return supabase; }, get state() { return appState; }, get banks() { return bankAccounts; },
-            run: runRemoteAPI, toast: showTrackerToast,
+            run: runRemoteAPI, toast: showTrackerToast, reload: fetchInitialLedgerData,
             refresh() { populateBankSelectors(); updateUIWidgets(); },
             async addMany(list) {
                 appState.transactions.unshift(...list);
