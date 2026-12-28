@@ -1,0 +1,121 @@
+/* ============================================================================
+
+EXPENSE TRACKER — STYLESHEET (style.css)
+
+Mobile-first responsive dark theme with glassmorphism effects.
+
+============================================================================ */
+
+html, body, p, h1, h2, h3, h4, h5, h6, input, select, textarea, button,
+span:not(.fa-solid):not(.fa-regular):not(.fa-brands):not(.fa):not(.fas):not(.far):not(.fab),
+div:not(.fa-solid):not(.fa-regular):not(.fa-brands):not(.fa):not(.fas):not(.far):not(.fab),
+td, th, a, label {
+font-family: 'Times New Roman', Times, serif !important;
+}
+
+html {
+scroll-behavior: smooth;
+background-color: #05070a;
+color-scheme: dark;
+}
+
+body {
+background-color: #05070a;
+color: #e2e8f0;
+-webkit-tap-highlight-color: transparent;
+overflow-x: hidden;
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #05070a; }
+::-webkit-scrollbar-thumb {
+background: #1e293b;
+border-radius: 9999px;
+border: 1px solid rgba(255, 255, 255, 0.06);
+}
+::-webkit-scrollbar-thumb:hover { background: #334155; }
+
+.fa, .fa-solid, .fa-regular, .fa-brands, .fas, .far, .fab {
+font-family: "Font Awesome 6 Free" !important;
+font-style: normal !important;
+}
+.fa-brands {
+font-family: "Font Awesome 6 Brands" !important;
+font-style: normal !important;
+}
+
+.glass-panel {
+background: rgba(13, 17, 27, 0.78);
+backdrop-filter: blur(20px);
+-webkit-backdrop-filter: blur(20px);
+border: 1px solid rgba(255, 255, 255, 0.08);
+transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.glass-panel-elevated {
+background: rgba(14, 20, 33, 0.94);
+backdrop-filter: blur(30px);
+-webkit-backdrop-filter: blur(30px);
+border: 1px solid rgba(255, 255, 255, 0.12);
+box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.88), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+}
+
+.glass-input {
+background: rgba(8, 12, 20, 0.85);
+border: 1px solid rgba(255, 255, 255, 0.11);
+color: #f1f5f9;
+transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-input:focus {
+background: rgba(12, 18, 30, 0.98);
+border-color: #38bdf8;
+box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18), 0 0 20px rgba(56, 189, 248, 0.12);
+}
+
+.cyber-grid {
+background-size: 36px 36px;
+background-image:
+linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+}
+
+.suggestion-chip {
+background: rgba(15, 23, 42, 0.85);
+border: 1px solid rgba(255, 255, 255, 0.12);
+color: #cbd5e1;
+transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.suggestion-chip:hover {
+background: rgba(14, 165, 233, 0.18);
+border-color: rgba(56, 189, 248, 0.45);
+color: #ffffff;
+transform: translateY(-1px);
+}
+
+.balance-value-transition {
+transition: color 0.3s ease, transform 0.3s ease;
+}
+
+/* Mobile bottom navigation safe area */
+.mobile-bottom-nav {
+padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@keyframes fadeInScale {
+0% { opacity: 0; transform: scale(0.97) translateY(8px); }
+100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.animate-fadeInScale {
+animation: fadeInScale 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes pulseGlow {
+0%, 100% { opacity: 0.22; transform: scale(1); }
+50% { opacity: 0.48; transform: scale(1.06); }
+}
+
+.animate-pulseGlow {
+animation: pulseGlow 7s ease-in-out infinite;
+}
